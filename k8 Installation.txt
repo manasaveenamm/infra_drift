@@ -1,0 +1,295 @@
+Kubernetes RBAC
+------------------------------------------------------------------------------------------------------------
+Run on both Master and Worker
+---------------------------------
+sudo apt update && sudo apt upgrade -y
+
+sudo swapoff -a && sudo sed -i '/ swap / s/^/#/' /etc/fstab
+
+free -h
+
+cat <<EOF | sudo tee /etc/modules-load.d/k8s.conf
+overlay
+br_netfilter
+EOF
+
+sudo modprobe overlay
+
+sudo modprobe br_netfilter
+
+cat <<EOF | sudo tee /etc/sysctl.d/k8s.conf
+net.bridge.bridge-nf-call-iptables=1
+net.bridge.bridge-nf-call-ip6tables=1
+net.ipv4.ip_forward=1
+EOF
+
+sudo sysctl --system
+
+sudo apt install -y containerd && sudo mkdir -p /etc/containerd
+
+containerd config default | sudo tee /etc/containerd/config.toml
+
+sudo sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' \
+/etc/containerd/config.toml
+
+sudo systemctl restart containerd
+
+sudo systemctl enable containerd
+
+sudo systemctl status containerd
+
+sudo apt-get install -y apt-transport-https ca-certificates curl gpg
+
+curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.31/deb/Release.key | \
+sudo gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg
+
+echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.31/deb/ /' | \
+sudo tee /etc/apt/sources.list.d/kubernetes.list
+
+
+sudo apt update && sudo apt install -y kubelet kubeadm kubectl
+
+sudo apt-mark hold kubelet kubeadm kubectl
+
+kubeadm version
+kubectl version --client
+
+
+sudo apt update && sudo apt install -y conntrack
+
+which conntrack
+
+
+Initialize Master Node
+--------------------------
+hostname -I
+
+sudo kubeadm init \
+--apiserver-advertise-address=172.31.3.86 \
+--pod-network-cidr=192.168.0.0/16
+
+sudo kubeadm init --pod-network-cidr=10.244.0.0/16
+
+kubeadm token create --print-join-command
+
+kubeadm join 172.31.3.86:6443 --token 1ocgx8.zllj6blrba5jkaew \
+        --discovery-token-ca-cert-hash sha256:be1c892fa06f24c5b7a94713c56a8ac2cf81dbef4e28c751ee4a86532affee5d
+
+		
+		
+
+Configure kubectl
+-----------------------------------
+mkdir -p $HOME/.kube
+
+sudo cp -i /etc/kubernetes/admin.conf $HOME/.kube/config
+
+sudo chown $(id -u):$(id -g) $HOME/.kube/config
+
+Install Calico Network Plugin
+------------------------------------------------------------------------------------------------------
+kubectl apply -f https://raw.githubusercontent.com/projectcalico/calico/v3.29.3/manifests/calico.yaml
+
+
+kubectl get nodes
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+------------------------------------------------------------------------------------------------------------
+
+Install Headlamp
+----------------------------------------------------------------------------------
+curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+
+helm version
+
+helm repo add headlamp https://kubernetes-sigs.github.io/headlamp/
+
+helm repo update
+
+helm install headlamp headlamp/headlamp \
+  --namespace headlamp \
+  --create-namespace
+
+kubectl get ns
+kubectl get pods -n headlamp
+kubectl get svc -n headlamp
+
+
+
+
+sudo vim /etc/systemd/system/headlamp-portforward.service
+
+[Unit]
+Description=Headlamp Port Forward
+After=network.target
+
+[Service]
+User=root
+ExecStart=/usr/bin/kubectl port-forward -n headlamp svc/headlamp 8080:80 --address 0.0.0.0
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+
+sudo systemctl daemon-reload
+sudo systemctl enable headlamp-portforward
+sudo systemctl start headlamp-portforward
+
+sudo systemctl status headlamp-portforward
+------------------------------------------------------------------------------------------------------------
+
+
+
+Create Namespace
+------------------
+kubectl create namespace dev-team
+
+vim rbac-users.yaml
+
+
+
+
+kubectl apply --dry-run=client -f rbac-users.yaml
+
+kubectl apply -f rbac-users.yaml
+
+kubectl get sa -n dev-team
+kubectl get roles -n dev-team
+kubectl get rolebindings -n dev-team
+
+
+
+Generate Tokens
+-----------------------------------------------------
+kubectl -n dev-team create token admin-user
+
+kubectl -n dev-team create token developer-user
+
+kubectl -n dev-team create token viewer-user
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+Demo App
+------------------------------------------------
+git clone https://github.com/dockersamples/example-voting-app.git
+
+cd example-voting-app
+
+cd k8s-specifications
+
+ls
+
+kubectl apply -n dev-team -f .
+
+kubectl get all -n dev-team
+
+kubectl get deployments -n dev-team
+
+kubectl get pods -n dev-team -o wide
+
+kubectl get svc -n dev-team
+
+
+
+
+------------------------------------------------------------------------------
+kubectl delete all --all -n dev-team
+
+kubectl delete configmap --all -n dev-team
+
+kubectl delete secret --all -n dev-team
+
+kubectl delete pvc --all -n dev-team
+
+kubectl get all -n dev-team
+
+------------------------------------------------------------------------------------------------------------
+inventory.ini
+---------------
+[k8s_master]
+master ansible_host=10.0.1.10 ansible_user=ubuntu ansible_ssh_private_key_file=/home/ubuntu/ansible.pem
+
+[k8s_workers]
+worker1 ansible_host=10.0.1.25 ansible_user=ubuntu ansible_ssh_private_key_file=/home/ubuntu/ansible.pem
+worker2 ansible_host=10.0.1.26 ansible_user=ubuntu ansible_ssh_private_key_file=/home/ubuntu/ansible.pem
+
+[all:vars]
+ansible_ssh_common_args='-o StrictHostKeyChecking=no'
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+------------------------------------------------------------------------------------------------
