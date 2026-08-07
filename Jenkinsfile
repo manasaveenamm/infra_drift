@@ -13,7 +13,9 @@ pipeline {
     stages {
         stage('Checkout Code') {
             steps {
-                echo 'Checking out source repository...'
+                // Ensures fresh workspace cleanup and SCM pull on every run
+                cleanWs()
+                checkout scm
             }
         }
 
@@ -47,34 +49,35 @@ pipeline {
             }
         }
 
-       stage('Classify Drift & Generate Report') {
+        stage('Classify Drift & Generate Report') {
             steps {
                 script {
                     sh "python3 scripts/classify_drift.py ${env.DEV_DIR}/${env.PLAN_JSON} ${env.REPORT_FILE}"
-                    sh "cat ${env.REPORT_FILE}" // Fixed: Wrapped 'cat' inside sh step
+                    sh "cat ${env.REPORT_FILE}"
                 }
             }
         }
 
-       stage('Upload Compliance Report to S3') {
+        stage('Upload Compliance Report to S3') {
             steps {
-                dir("${env.DEV_DIR}") {
-                    script {
-                        // 1. Fetch bucket output from terraform
-                        def bucket = sh(script: "terraform output -raw s3_report_bucket 2>/dev/null || true", returnStdout: true).trim()
+                script {
+                    // Fetch bucket name directly from Terraform output without changing dir scope
+                    def bucket = sh(
+                        script: "cd ${env.DEV_DIR} && terraform output -raw s3_report_bucket 2>/dev/null || true", 
+                        returnStdout: true
+                    ).trim()
 
-                        // 2. If terraform output is empty, null, or invalid, use your actual S3 bucket name
-                        if (!bucket || bucket == "null" || bucket == "None") {
-                            bucket = "dev-drift-reports-20260804101916800400000001"
-                        }
-
-                        env.S3_REPORT_BUCKET = bucket
-                        echo "Target S3 Bucket: ${env.S3_REPORT_BUCKET}"
-
-                        // 3. Upload report to S3
-                        sh "aws s3 cp ../../${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md --region us-east-1"
-                        echo "Successfully uploaded compliance report to s3://${env.S3_REPORT_BUCKET}/reports/"
+                    // Fallback to hardcoded bucket name if output is empty/null/None
+                    if (!bucket || bucket == "null" || bucket == "None") {
+                        bucket = "dev-drift-reports-20260804101916800400000001"
                     }
+
+                    env.S3_REPORT_BUCKET = bucket
+                    echo "Target S3 Bucket: ${env.S3_REPORT_BUCKET}"
+
+                    // Upload report from workspace root using region us-east-1
+                    sh "aws s3 cp ${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md --region us-east-1"
+                    echo "Successfully uploaded compliance report to s3://${env.S3_REPORT_BUCKET}/reports/"
                 }
             }
         }
@@ -96,7 +99,7 @@ pipeline {
             steps {
                 dir("${env.DEV_DIR}") {
                     script {
-                        def exitCode = readFile("${env.DEV_DIR}/exit_code.txt").trim()
+                        def exitCode = readFile("exit_code.txt").trim()
                         if (exitCode == "2") {
                             sh "terraform apply -auto-approve ${env.PLAN_FILE}"
                             echo "Remediation successfully applied."
