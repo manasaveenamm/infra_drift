@@ -56,13 +56,24 @@ pipeline {
             }
         }
 
-        stage('Upload Compliance Report to S3') {
+       stage('Upload Compliance Report to S3') {
             steps {
                 dir("${env.DEV_DIR}") {
                     script {
-                        def bucket = sh(script: "terraform output -raw s3_report_bucket", returnStdout: true).trim()
-                        env.S3_REPORT_BUCKET = bucket
-                        sh "aws s3 cp ../../${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md"
+                        // Fetch bucket name or construct default fallback name
+                        def bucket = sh(script: "terraform output -raw s3_report_bucket 2>/dev/null || echo ''", returnStdout: true).trim()
+                        
+                        if (bucket == "null" || bucket == "") {
+                            // Fallback to searching AWS for the generated report bucket
+                            bucket = sh(script: "aws s3api list-buckets --query 'Buckets[?contains(Name, `dev-drift-reports`)].Name | [0]' --output text", returnStdout: true).trim()
+                        }
+
+                        if (bucket != "None" && bucket != "null" && bucket != "") {
+                            env.S3_REPORT_BUCKET = bucket
+                            sh "aws s3 cp ../../${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md"
+                        } else {
+                            echo "Warning: No S3 report bucket found. Skipping S3 upload step."
+                        }
                     }
                 }
             }
