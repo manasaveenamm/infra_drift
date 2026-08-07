@@ -47,11 +47,11 @@ pipeline {
             }
         }
 
-        stage('Classify Drift & Generate Report') {
+       stage('Classify Drift & Generate Report') {
             steps {
                 script {
                     sh "python3 scripts/classify_drift.py ${env.DEV_DIR}/${env.PLAN_JSON} ${env.REPORT_FILE}"
-                    cat "${env.REPORT_FILE}"
+                    sh "cat ${env.REPORT_FILE}" // Fixed: Wrapped 'cat' inside sh step
                 }
             }
         }
