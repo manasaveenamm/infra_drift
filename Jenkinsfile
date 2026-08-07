@@ -61,18 +61,8 @@ pipeline {
         stage('Upload Compliance Report to S3') {
             steps {
                 script {
-                    // Fetch bucket name directly from Terraform output without changing dir scope
-                    def bucket = sh(
-                        script: "cd ${env.DEV_DIR} && terraform output -raw s3_report_bucket 2>/dev/null || true", 
-                        returnStdout: true
-                    ).trim()
-
-                    // Fallback to hardcoded bucket name if output is empty/null/None
-                    if (!bucket || bucket == "null" || bucket == "None") {
-                        bucket = "dev-drift-reports-20260804101916800400000001"
-                    }
-
-                    env.S3_REPORT_BUCKET = bucket
+                    // Set target bucket explicitly
+                    env.S3_REPORT_BUCKET = "dev-drift-reports-20260804101916800400000001"
                     echo "Target S3 Bucket: ${env.S3_REPORT_BUCKET}"
 
                     // Upload report from workspace root using region us-east-1
@@ -80,7 +70,7 @@ pipeline {
                     echo "Successfully uploaded compliance report to s3://${env.S3_REPORT_BUCKET}/reports/"
                 }
             }
-        }
+        }        
 
         stage('Approval Gate for Remediation') {
             steps {
