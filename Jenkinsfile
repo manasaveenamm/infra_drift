@@ -60,19 +60,23 @@ pipeline {
             steps {
                 dir("${env.DEV_DIR}") {
                     script {
-                        // Fetch bucket name or construct default fallback name
+                        // 1. Try fetching bucket name from terraform output
                         def bucket = sh(script: "terraform output -raw s3_report_bucket 2>/dev/null || echo ''", returnStdout: true).trim()
                         
-                        if (bucket == "null" || bucket == "") {
-                            // Fallback to searching AWS for the generated report bucket
+                        // 2. Fallback: Search across all AWS regions for the bucket
+                        if (bucket == "null" || bucket == "" || bucket == "None") {
                             bucket = sh(script: "aws s3api list-buckets --query 'Buckets[?contains(Name, `dev-drift-reports`)].Name | [0]' --output text", returnStdout: true).trim()
                         }
 
                         if (bucket != "None" && bucket != "null" && bucket != "") {
                             env.S3_REPORT_BUCKET = bucket
-                            sh "aws s3 cp ../../${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md"
+                            echo "Found S3 Bucket: ${env.S3_REPORT_BUCKET}"
+                            
+                            // 3. Force upload using region us-east-1 where the bucket resides
+                            sh "aws s3 cp ../../${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md --region us-east-1"
+                            echo "Successfully uploaded compliance report to s3://${env.S3_REPORT_BUCKET}/reports/"
                         } else {
-                            echo "Warning: No S3 report bucket found. Skipping S3 upload step."
+                            echo "[NOTICE] S3 Report bucket not found. Skipping S3 upload step."
                         }
                     }
                 }
