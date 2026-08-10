@@ -7,13 +7,12 @@ pipeline {
         PLAN_FILE         = 'tfplan.binary'
         PLAN_JSON         = 'tfplan.json'
         REPORT_FILE       = 'compliance_report.md'
-        S3_REPORT_BUCKET  = '' // Dynamically populated during pipeline run
+        S3_REPORT_BUCKET  = 'dev-drift-reports-20260804101916800400000001'
     }
 
     stages {
         stage('Checkout Code') {
             steps {
-                // Ensures fresh workspace cleanup and SCM pull on every run
                 cleanWs()
                 checkout scm
             }
@@ -32,7 +31,6 @@ pipeline {
         stage('Drift Detection (Terraform Plan)') {
             steps {
                 dir("${env.DEV_DIR}") {
-                    // -detailed-exitcode returns 0 on no changes, 2 on drift detected, 1 on error
                     sh '''
                         set +e
                         terraform plan -detailed-exitcode -out=${PLAN_FILE}
@@ -43,7 +41,6 @@ pipeline {
                             exit 1
                         fi
                     '''
-                    // Convert binary plan to JSON format for evaluation
                     sh "terraform show -json ${env.PLAN_FILE} > ${env.PLAN_JSON}"
                 }
             }
@@ -61,16 +58,12 @@ pipeline {
         stage('Upload Compliance Report to S3') {
             steps {
                 script {
-                    // Set target bucket explicitly
-                    env.S3_REPORT_BUCKET = "dev-drift-reports-20260804101916800400000001"
                     echo "Target S3 Bucket: ${env.S3_REPORT_BUCKET}"
-
-                    // Upload report from workspace root using region us-east-1
                     sh "aws s3 cp ${env.REPORT_FILE} s3://${env.S3_REPORT_BUCKET}/reports/compliance_report_\$(date +%Y%m%d_%H%M%S).md --region us-east-1"
                     echo "Successfully uploaded compliance report to s3://${env.S3_REPORT_BUCKET}/reports/"
                 }
             }
-        }        
+        }
 
         stage('Approval Gate for Remediation') {
             steps {
